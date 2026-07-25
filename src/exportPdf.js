@@ -127,11 +127,15 @@ const PDF_EXPORT_STYLES = `
   }
   .md-pdf-export .table-wrapper,
   .md-pdf-export .copy-table-button,
-  .md-pdf-export .copy-code-button {
+  .md-pdf-export .copy-code-button,
+  .md-pdf-export .wrap-code-button,
+  .md-pdf-export .code-block-actions {
     display: contents;
   }
   .md-pdf-export .copy-table-button,
-  .md-pdf-export .copy-code-button {
+  .md-pdf-export .copy-code-button,
+  .md-pdf-export .wrap-code-button,
+  .md-pdf-export .code-block-actions {
     display: none !important;
   }
 `;

@@ -4,7 +4,11 @@ import { marked } from 'marked';
 import hljs from 'highlight.js';
 import { version as appVersion } from '../package.json';
 import { markdownToDocxBytes } from './exportDocx.js';
-import { initInterfaceSettingsDialog } from './interfaceSettings.js';
+import {
+  initInterfaceSettingsDialog,
+  isCodeWrapEnabled,
+  toggleCodeWrap
+} from './interfaceSettings.js';
 import { initToolbarCustomization } from './toolbarLayout.js';
 import { initUpdateDialog } from './appUpdater.js';
 import { extractHeadings, insertOrUpdateToc, findTocRange } from './toc.js';
@@ -778,6 +782,7 @@ function initSplitPane() {
 
 function addCopyButtonsToCodeBlocks(previewOutput) {
   if (!previewOutput) return;
+  const wrapEnabled = isCodeWrapEnabled();
   const codeBlocks = previewOutput.querySelectorAll('pre');
   codeBlocks.forEach((pre) => {
     const code = pre.querySelector('code');
@@ -791,13 +796,30 @@ function addCopyButtonsToCodeBlocks(previewOutput) {
         pre.appendChild(label);
       }
     }
-    if (!pre.querySelector('.copy-code-button')) {
+    if (!pre.querySelector('.code-block-actions')) {
       pre.classList.add('has-copy-button');
+      const actions = document.createElement('div');
+      actions.className = 'code-block-actions';
+
+      const wrapButton = document.createElement('button');
+      wrapButton.type = 'button';
+      wrapButton.className = 'wrap-code-button';
+      wrapButton.textContent = 'Wrap';
+      wrapButton.title = wrapEnabled
+        ? 'Отключить перенос строк'
+        : 'Переносить длинные строки по ширине окна';
+      wrapButton.setAttribute('aria-pressed', wrapEnabled ? 'true' : 'false');
+      if (wrapEnabled) wrapButton.classList.add('is-active');
+      actions.appendChild(wrapButton);
+
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'copy-code-button';
       button.textContent = 'Copy';
-      pre.insertBefore(button, pre.firstChild);
+      button.title = 'Копировать код';
+      actions.appendChild(button);
+
+      pre.insertBefore(actions, pre.firstChild);
     }
   });
 }
@@ -2642,6 +2664,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
   if (previewOutput) {
     previewOutput.addEventListener('click', async (event) => {
+      const wrapBtn = event.target.closest('.wrap-code-button');
+      if (wrapBtn instanceof HTMLButtonElement) {
+        toggleCodeWrap();
+        return;
+      }
       const codeBtn = event.target.closest('.copy-code-button');
       if (codeBtn instanceof HTMLButtonElement) {
         const pre = codeBtn.closest('pre');

@@ -54,6 +54,7 @@ export function getDefaultInterfaceSettings() {
       background: ''
     },
     codeContrast: 'normal',
+    codeWrap: false,
     caret: {
       color: '',
       width: 'normal',
@@ -64,6 +65,10 @@ export function getDefaultInterfaceSettings() {
 
 function normalizeCodeContrast(value) {
   return CODE_CONTRAST_OPTIONS.some((o) => o.value === value) ? value : 'normal';
+}
+
+function normalizeCodeWrap(value) {
+  return value === true || value === 'on' || value === 1 || value === '1';
 }
 
 function normalizeCaret(caret, defaults) {
@@ -110,6 +115,7 @@ export function loadInterfaceSettings() {
       editor: normalizePane(data.editor, defaults.editor),
       preview: normalizePane(data.preview, defaults.preview),
       codeContrast: normalizeCodeContrast(data.codeContrast ?? defaults.codeContrast),
+      codeWrap: normalizeCodeWrap(data.codeWrap ?? defaults.codeWrap),
       caret: normalizeCaret(data.caret, defaults.caret)
     };
   } catch {
@@ -123,6 +129,7 @@ export function saveInterfaceSettings(settings) {
     editor: normalizePane(settings.editor, defaults.editor),
     preview: normalizePane(settings.preview, defaults.preview),
     codeContrast: normalizeCodeContrast(settings.codeContrast ?? defaults.codeContrast),
+    codeWrap: normalizeCodeWrap(settings.codeWrap ?? defaults.codeWrap),
     caret: normalizeCaret(settings.caret, defaults.caret)
   };
   try {
@@ -136,6 +143,34 @@ export function saveInterfaceSettings(settings) {
 function fontCss(key) {
   const opt = FONT_OPTIONS.find((o) => o.value === key);
   return opt?.css || '';
+}
+
+function syncCodeWrapButtons(enabled) {
+  document.querySelectorAll('.wrap-code-button').forEach((btn) => {
+    btn.classList.toggle('is-active', enabled);
+    btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    btn.title = enabled
+      ? 'Отключить перенос строк'
+      : 'Переносить длинные строки по ширине окна';
+    btn.textContent = 'Wrap';
+  });
+}
+
+/**
+ * Toggle soft-wrap for preview code blocks; persists in interface settings.
+ * @returns {boolean} new wrap state
+ */
+export function toggleCodeWrap() {
+  const settings = loadInterfaceSettings();
+  const next = !normalizeCodeWrap(settings.codeWrap);
+  settings.codeWrap = next;
+  saveInterfaceSettings(settings);
+  applyInterfaceSettings(settings);
+  return next;
+}
+
+export function isCodeWrapEnabled() {
+  return normalizeCodeWrap(loadInterfaceSettings().codeWrap);
 }
 
 /**
@@ -172,6 +207,10 @@ export function applyInterfaceSettings(settings) {
 
   const contrast = normalizeCodeContrast(s.codeContrast);
   document.body?.setAttribute('data-code-contrast', contrast);
+
+  const codeWrap = normalizeCodeWrap(s.codeWrap);
+  document.body?.setAttribute('data-code-wrap', codeWrap ? 'on' : 'off');
+  syncCodeWrapButtons(codeWrap);
 
   const caret = normalizeCaret(s.caret, getDefaultInterfaceSettings().caret);
   const widthOpt = CARET_WIDTH_OPTIONS.find((o) => o.value === caret.width) || CARET_WIDTH_OPTIONS[1];
@@ -256,6 +295,7 @@ export function initInterfaceSettingsDialog({ dialog, openButton, onCloseOther }
       const sel = opt.value === contrast ? ' selected' : '';
       return `<option value="${opt.value}"${sel}>${opt.label}</option>`;
     }).join('');
+    const codeWrap = normalizeCodeWrap(settings.codeWrap);
 
     const caret = normalizeCaret(settings.caret, getDefaultInterfaceSettings().caret);
     const caretWidthOpts = CARET_WIDTH_OPTIONS.map((opt) => {
@@ -311,7 +351,11 @@ export function initInterfaceSettingsDialog({ dialog, openButton, onCloseOther }
             ${contrastOptions}
           </select>
         </label>
-        <p class="iface-hint">Влияет на фон блоков <code>pre</code>, инлайн-код и насыщенность подсветки syntax highlight.</p>
+        <label class="iface-check iface-code-wrap-check">
+          <input type="checkbox" id="codeWrap" data-field="codeWrap" ${codeWrap ? 'checked' : ''} />
+          Переносить длинные строки по ширине окна
+        </label>
+        <p class="iface-hint">Влияет на фон блоков <code>pre</code>, инлайн-код и насыщенность подсветки. Перенос также можно включить кнопкой Wrap на блоке кода.</p>
         <pre class="iface-code-sample" aria-hidden="true"><code class="hljs language-js"><span class="hljs-keyword">const</span> hi = <span class="hljs-string">'code'</span>;
 <span class="hljs-comment">// preview</span>
 <span class="hljs-title function_">console</span>.<span class="hljs-title function_">log</span>(hi);</code></pre>
@@ -340,6 +384,7 @@ export function initInterfaceSettingsDialog({ dialog, openButton, onCloseOther }
       editor: readPane('editor'),
       preview: readPane('preview'),
       codeContrast: dialog.querySelector('#codeContrast')?.value || 'normal',
+      codeWrap: Boolean(dialog.querySelector('#codeWrap')?.checked),
       caret: {
         color: caretColorDefault ? '' : (dialog.querySelector('#caretColor')?.value || ''),
         width: dialog.querySelector('#caretWidth')?.value || 'normal',

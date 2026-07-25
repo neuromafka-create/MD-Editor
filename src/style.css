@@ -1891,6 +1891,27 @@ body[data-theme='light'] .preview-output pre .hljs-selector-attr {
   white-space: pre;
 }
 
+/* Soft-wrap long code lines to the preview pane width */
+body[data-code-wrap='on'] .preview-output pre {
+  overflow-x: hidden;
+}
+
+body[data-code-wrap='on'] .preview-output pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+body[data-code-wrap='on'] .iface-code-sample {
+  overflow-x: hidden;
+}
+
+body[data-code-wrap='on'] .iface-code-sample code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .preview-output pre code:not([class]) {
   color: var(--text);
 }
@@ -1922,11 +1943,18 @@ body[data-theme='light'] .preview-output pre .hljs-selector-attr {
   padding-top: 38px;
 }
 
-.copy-code-button {
+.code-block-actions {
   position: absolute;
   top: 8px;
   right: 8px;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.copy-code-button,
+.wrap-code-button {
   padding: 4px 9px;
   background: var(--surface);
   color: var(--text-secondary);
@@ -1936,12 +1964,27 @@ body[data-theme='light'] .preview-output pre .hljs-selector-attr {
   font-size: 11px;
   font-weight: 500;
   box-shadow: var(--shadow-sm);
+  line-height: 1.2;
 }
 
-.copy-code-button:hover {
+.copy-code-button:hover,
+.wrap-code-button:hover {
   color: var(--text);
   border-color: var(--border-strong);
   background: var(--button-solid-hover);
+}
+
+.wrap-code-button.is-active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--surface));
+}
+
+.iface-code-wrap-check {
+  display: inline-flex;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--text);
 }
 
 .table-wrapper {
