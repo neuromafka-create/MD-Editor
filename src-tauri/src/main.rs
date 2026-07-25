@@ -1,7 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{Emitter, Manager, State};
+
+/// Paths queued when a second instance launches before the webview has listeners.
+struct PendingOpenPaths(Mutex<Vec<String>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,7 +16,107 @@ struct OpenedFile {
 }
 
 fn path_to_string(path: PathBuf) -> String {
-    path.to_string_lossy().to_string()
+    let s = path.to_string_lossy().to_string();
+    // canonicalize() on Windows may prefix with \\?\
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        stripped.to_string()
+    } else {
+        s
+    }
+}
+
+fn is_openable_document(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "md" | "markdown" | "mdown" | "mkd" | "txt"
+            )
+        })
+        .unwrap_or(false)
+}
+
+/// Collect document paths from process argv (Explorer / "Open with" / CLI).
+/// Skips argv[0] (executable) and flag-like arguments.
+fn paths_from_args(args: &[String]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for arg in args.iter().skip(1) {
+        let trimmed = arg.trim().trim_matches('"').trim();
+        if trimmed.is_empty() || trimmed.starts_with('-') {
+            continue;
+        }
+        let path = PathBuf::from(trimmed);
+        if !is_openable_document(&path) {
+            continue;
+        }
+        // Prefer canonical absolute path when the file exists
+        let resolved = if path.exists() {
+            path.canonicalize().unwrap_or(path)
+        } else {
+            // Still pass through absolute paths (e.g. not yet written); skip bare names
+            if path.is_absolute() {
+                path
+            } else {
+                continue;
+            }
+        };
+        let as_string = path_to_string(resolved);
+        if !paths.iter().any(|p: &String| p.eq_ignore_ascii_case(&as_string)) {
+            paths.push(as_string);
+        }
+    }
+    paths
+}
+
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn queue_and_emit_open_paths(app: &tauri::AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+    if let Some(state) = app.try_state::<PendingOpenPaths>() {
+        if let Ok(mut guard) = state.0.lock() {
+            for path in &paths {
+                if !guard.iter().any(|p| p.eq_ignore_ascii_case(path)) {
+                    guard.push(path.clone());
+                }
+            }
+        }
+    }
+    let _ = app.emit("cli-open-files", paths);
+}
+
+#[tauri::command]
+fn get_cli_file_paths() -> Vec<String> {
+    let args: Vec<String> = std::env::args().collect();
+    paths_from_args(&args)
+}
+
+/// Drain paths queued by single-instance (second process) while UI was starting.
+#[tauri::command]
+fn take_pending_open_paths(state: State<'_, PendingOpenPaths>) -> Vec<String> {
+    state.0.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
+}
+
+#[tauri::command]
+fn read_markdown_path(path: String) -> Result<OpenedFile, String> {
+    let path = PathBuf::from(path.trim().trim_matches('"'));
+    if !path.is_file() {
+        return Err(format!("Файл не найден: {}", path.display()));
+    }
+    let content = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let resolved = path.canonicalize().unwrap_or(path);
+    Ok(OpenedFile {
+        path: path_to_string(resolved),
+        content,
+    })
 }
 
 #[tauri::command]
@@ -28,9 +133,10 @@ async fn open_markdown_file() -> Result<Option<OpenedFile>, String> {
 
     let path = file.path().to_path_buf();
     let content = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let resolved = path.canonicalize().unwrap_or(path);
 
     Ok(Some(OpenedFile {
-        path: path_to_string(path),
+        path: path_to_string(resolved),
         content,
     }))
 }
@@ -271,7 +377,17 @@ async fn download_and_run_installer(url: String) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
+        .manage(PendingOpenPaths(Mutex::new(Vec::new())))
+        // Must be registered early: second process exits and forwards argv here
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let paths = paths_from_args(&argv);
+            queue_and_emit_open_paths(&app, paths);
+            focus_main_window(&app);
+        }))
         .invoke_handler(tauri::generate_handler![
+            get_cli_file_paths,
+            take_pending_open_paths,
+            read_markdown_path,
             open_markdown_file,
             write_markdown_file,
             save_markdown_file_as,

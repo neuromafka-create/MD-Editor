@@ -161,6 +161,111 @@ function basename(pathOrName) {
   return parts[parts.length - 1] || DEFAULT_TITLE;
 }
 
+/** Case-insensitive path compare (Windows Explorer / CLI). */
+function pathsEqual(a, b) {
+  if (!a || !b) return false;
+  const norm = (p) => String(p).replace(/\//g, '\\').replace(/^\\\\\?\\/, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
+function isPristineDefaultTab(tab) {
+  return Boolean(
+    tab
+    && !tab.dirty
+    && !tab.filePath
+    && !tab.fileHandle
+    && tab.title === DEFAULT_TITLE
+    && tab.content === DEFAULT_CONTENT
+  );
+}
+
+/**
+ * Open a markdown file by absolute path (Explorer / single-instance / CLI).
+ * Activates an existing tab if the same path is already open.
+ */
+async function openMarkdownFilePath(path) {
+  if (!path || !isTauriRuntime()) return null;
+
+  const existing = tabs.find((tab) => tab.filePath && pathsEqual(tab.filePath, path));
+  if (existing) {
+    activateTab(existing.id);
+    trackTabUsage(existing.id);
+    return existing;
+  }
+
+  const result = await tauriInvoke('read_markdown_path', { path });
+  if (!result?.path) return null;
+
+  // Drop a single empty welcome tab so Explorer open feels natural
+  if (tabs.length === 1 && isPristineDefaultTab(tabs[0])) {
+    tabs = [];
+    activeTabId = null;
+  }
+
+  return openNewTab(result.content, basename(result.path), {
+    dirty: false,
+    filePath: result.path,
+    fileHandle: null
+  });
+}
+
+async function openMarkdownFilePaths(paths) {
+  if (!Array.isArray(paths) || !paths.length) return;
+  for (const path of paths) {
+    try {
+      await openMarkdownFilePath(path);
+    } catch (error) {
+      console.warn('Failed to open file from shell', path, error);
+      reportFileError(`Не удалось открыть файл:\n${path}`, error);
+    }
+  }
+  saveSession();
+}
+
+/**
+ * Handle files passed from Explorer on cold start and via single-instance.
+ * Must run after session restore / default tab creation.
+ */
+async function initShellFileOpen() {
+  if (!isTauriRuntime()) return;
+
+  // Listen first so second-instance events during startup are not missed
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    await listen('cli-open-files', (event) => {
+      const paths = event?.payload;
+      if (Array.isArray(paths) && paths.length) {
+        void openMarkdownFilePaths(paths);
+      }
+    });
+  } catch (error) {
+    console.warn('cli-open-files listener failed', error);
+  }
+
+  const collected = [];
+  try {
+    const cli = await tauriInvoke('get_cli_file_paths');
+    if (Array.isArray(cli)) collected.push(...cli);
+  } catch (error) {
+    console.warn('get_cli_file_paths failed', error);
+  }
+  try {
+    const pending = await tauriInvoke('take_pending_open_paths');
+    if (Array.isArray(pending)) collected.push(...pending);
+  } catch (error) {
+    console.warn('take_pending_open_paths failed', error);
+  }
+
+  // De-dupe case-insensitively
+  const unique = [];
+  for (const path of collected) {
+    if (!unique.some((p) => pathsEqual(p, path))) unique.push(path);
+  }
+  if (unique.length) {
+    await openMarkdownFilePaths(unique);
+  }
+}
+
 function defaultMarkdownName(tab) {
   if (tab?.title && tab.title !== DEFAULT_TITLE) return tab.title.endsWith('.md') ? tab.title : `${tab.title}.md`;
   return 'document.md';
@@ -510,6 +615,225 @@ function enhancePreviewTocLinks(previewOutput) {
       setTimeout(() => target.classList.remove('toc-target-flash'), 1200);
     });
   });
+}
+
+/* ——— In-app link viewer (Back returns to document without unloading the editor) ——— */
+const linkViewerState = {
+  stack: [],
+  loadTimer: null,
+  bound: false
+};
+
+function getLinkViewerEls() {
+  return {
+    root: document.getElementById('linkViewer'),
+    frame: document.getElementById('linkViewerFrame'),
+    urlEl: document.getElementById('linkViewerUrl'),
+    fallback: document.getElementById('linkViewerFallback'),
+    fallbackUrl: document.querySelector('.link-viewer-fallback-url')
+  };
+}
+
+async function openUrlExternally(url) {
+  if (!url) return false;
+  if (/^(?:mailto:|tel:)/i.test(url)) {
+    window.location.href = url;
+    return true;
+  }
+  if (isTauriRuntime() && /^https?:\/\//i.test(url)) {
+    try {
+      await tauriInvoke('open_external_url', { url });
+      return true;
+    } catch (error) {
+      console.warn('open_external_url failed', error);
+    }
+  }
+  const opened = window.open(url, '_blank', 'noopener,noreferrer');
+  return Boolean(opened);
+}
+
+function showLinkViewerFallback(url) {
+  const { frame, fallback, fallbackUrl } = getLinkViewerEls();
+  if (frame) {
+    frame.hidden = true;
+    try { frame.src = 'about:blank'; } catch { /* ignore */ }
+  }
+  if (fallback) fallback.hidden = false;
+  if (fallbackUrl) fallbackUrl.textContent = url || '';
+}
+
+function loadLinkViewerUrl(url) {
+  const { frame, urlEl, fallback } = getLinkViewerEls();
+  if (urlEl) {
+    urlEl.textContent = url;
+    urlEl.title = url;
+  }
+  if (fallback) fallback.hidden = true;
+  if (!frame) return;
+
+  frame.hidden = false;
+  if (linkViewerState.loadTimer) {
+    clearTimeout(linkViewerState.loadTimer);
+    linkViewerState.loadTimer = null;
+  }
+
+  // Non-http(s) schemes cannot load in iframe — offer external open UI
+  if (!/^https?:\/\//i.test(url)) {
+    showLinkViewerFallback(url);
+    return;
+  }
+
+  let settled = false;
+  const onLoad = () => {
+    if (settled) return;
+    settled = true;
+    if (linkViewerState.loadTimer) {
+      clearTimeout(linkViewerState.loadTimer);
+      linkViewerState.loadTimer = null;
+    }
+    frame.removeEventListener('load', onLoad);
+  };
+  frame.addEventListener('load', onLoad);
+  try {
+    frame.src = url;
+  } catch {
+    showLinkViewerFallback(url);
+    return;
+  }
+
+  // Many sites block embedding (X-Frame-Options / CSP). After a short wait,
+  // if we still cannot read the frame document, show fallback with Back.
+  linkViewerState.loadTimer = setTimeout(() => {
+    linkViewerState.loadTimer = null;
+    frame.removeEventListener('load', onLoad);
+    try {
+      const doc = frame.contentDocument;
+      // Same-origin blank/error-ish
+      if (!doc || !doc.location || doc.location.href === 'about:blank') {
+        // still loading or blocked — keep iframe; user can use «В браузере»
+        return;
+      }
+    } catch {
+      // cross-origin: frame is likely showing content (or a browser block page)
+    }
+  }, 2500);
+}
+
+function openLinkViewer(url) {
+  const resolved = String(url || '').trim();
+  if (!resolved) return;
+  const { root } = getLinkViewerEls();
+  if (!root) {
+    void openUrlExternally(resolved);
+    return;
+  }
+  linkViewerState.stack.push(resolved);
+  root.hidden = false;
+  document.body.classList.add('link-viewer-open', 'modal-open');
+  loadLinkViewerUrl(resolved);
+  document.getElementById('linkViewerBack')?.focus?.();
+}
+
+function closeLinkViewer() {
+  const { root, frame, fallback, urlEl } = getLinkViewerEls();
+  linkViewerState.stack = [];
+  if (linkViewerState.loadTimer) {
+    clearTimeout(linkViewerState.loadTimer);
+    linkViewerState.loadTimer = null;
+  }
+  if (frame) {
+    try { frame.src = 'about:blank'; } catch { /* ignore */ }
+    frame.hidden = false;
+  }
+  if (fallback) fallback.hidden = true;
+  if (urlEl) {
+    urlEl.textContent = '';
+    urlEl.title = '';
+  }
+  if (root) root.hidden = true;
+  document.body.classList.remove('link-viewer-open');
+  if (!document.querySelector('.modal:not([hidden])')) {
+    document.body.classList.remove('modal-open');
+  }
+}
+
+function linkViewerBack() {
+  if (linkViewerState.stack.length <= 1) {
+    closeLinkViewer();
+    return;
+  }
+  linkViewerState.stack.pop();
+  const prev = linkViewerState.stack[linkViewerState.stack.length - 1];
+  if (prev) loadLinkViewerUrl(prev);
+  else closeLinkViewer();
+}
+
+function resolvePreviewLinkHref(href, anchor) {
+  const raw = String(href || '').trim();
+  if (!raw || raw.startsWith('#')) return null;
+  if (/^(?:javascript:|data:)/i.test(raw)) return null;
+
+  // Already absolute-ish
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+
+  try {
+    return new URL(raw, window.location.href).href;
+  } catch {
+    return anchor?.href || raw;
+  }
+}
+
+function initLinkViewer() {
+  if (linkViewerState.bound) return;
+  const { root } = getLinkViewerEls();
+  if (!root) return;
+  linkViewerState.bound = true;
+
+  document.getElementById('linkViewerBack')?.addEventListener('click', () => linkViewerBack());
+  document.getElementById('linkViewerClose')?.addEventListener('click', () => closeLinkViewer());
+  document.getElementById('linkViewerFallbackBack')?.addEventListener('click', () => closeLinkViewer());
+
+  const openExternal = () => {
+    const url = linkViewerState.stack[linkViewerState.stack.length - 1];
+    if (url) void openUrlExternally(url);
+  };
+  document.getElementById('linkViewerExternal')?.addEventListener('click', openExternal);
+  document.getElementById('linkViewerFallbackOpen')?.addEventListener('click', openExternal);
+
+  document.addEventListener('keydown', (event) => {
+    if (root.hidden) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeLinkViewer();
+    }
+  });
+}
+
+/**
+ * Handle clicks on non-anchor-hash links inside the preview so the editor
+ * window is never navigated away (Tauri has no browser chrome / Back).
+ */
+function handlePreviewLinkClick(event, previewOutput) {
+  const anchor = event.target.closest?.('a[href]');
+  if (!(anchor instanceof HTMLAnchorElement)) return false;
+  if (!previewOutput.contains(anchor)) return false;
+
+  const hrefAttr = anchor.getAttribute('href') || '';
+  if (!hrefAttr || hrefAttr.startsWith('#')) return false;
+
+  // Modifier-click: let the user open in a real new tab when available
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1) {
+    event.preventDefault();
+    const url = resolvePreviewLinkHref(hrefAttr, anchor);
+    if (url) void openUrlExternally(url);
+    return true;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  const url = resolvePreviewLinkHref(hrefAttr, anchor);
+  if (url) openLinkViewer(url);
+  return true;
 }
 
 function renderOutline(markdownInput) {
@@ -2328,6 +2652,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
   if (!markdownInput || !previewOutput) return;
 
+  initLinkViewer();
+
   /* ——— Top menus (File / Settings) ——— */
   const menuDropdowns = [...document.querySelectorAll('.menu-dropdown')];
 
@@ -2482,6 +2808,9 @@ window.addEventListener('DOMContentLoaded', () => {
   } else {
     openNewTab();
   }
+
+  // Explorer / "Open with" / second-instance: open paths as tabs
+  void initShellFileOpen();
 
   window.addEventListener('beforeunload', (event) => {
     const markdownInput = document.getElementById('markdownInput');
@@ -2664,6 +2993,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
   if (previewOutput) {
     previewOutput.addEventListener('click', async (event) => {
+      if (handlePreviewLinkClick(event, previewOutput)) return;
+
       const wrapBtn = event.target.closest('.wrap-code-button');
       if (wrapBtn instanceof HTMLButtonElement) {
         toggleCodeWrap();
@@ -2711,6 +3042,18 @@ window.addEventListener('DOMContentLoaded', () => {
           setTimeout(() => { tableBtn.textContent = 'Copy'; }, 1200);
         }
       }
+    });
+
+    // Middle-click / auxclick on links
+    previewOutput.addEventListener('auxclick', (event) => {
+      if (event.button !== 1) return;
+      const anchor = event.target.closest?.('a[href]');
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const hrefAttr = anchor.getAttribute('href') || '';
+      if (!hrefAttr || hrefAttr.startsWith('#')) return;
+      event.preventDefault();
+      const url = resolvePreviewLinkHref(hrefAttr, anchor);
+      if (url) void openUrlExternally(url);
     });
   }
 

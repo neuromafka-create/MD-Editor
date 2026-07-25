@@ -180,6 +180,30 @@
       </section>
     </div>
 
+    <div id="linkViewer" class="link-viewer" hidden>
+      <div class="link-viewer-bar">
+        <button type="button" id="linkViewerBack" class="link-viewer-back" title="Вернуться к документу">
+          ← Назад
+        </button>
+        <span id="linkViewerUrl" class="link-viewer-url" title=""></span>
+        <button type="button" id="linkViewerExternal" class="btn-ghost link-viewer-external" title="Открыть в системном браузере">
+          В браузере
+        </button>
+        <button type="button" id="linkViewerClose" class="modal-close link-viewer-close" aria-label="Закрыть">×</button>
+      </div>
+      <div id="linkViewerBody" class="link-viewer-body">
+        <iframe id="linkViewerFrame" class="link-viewer-frame" title="Просмотр ссылки" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"></iframe>
+        <div id="linkViewerFallback" class="link-viewer-fallback" hidden>
+          <p>Страницу нельзя показать внутри редактора (ограничение сайта).</p>
+          <p class="link-viewer-fallback-url"></p>
+          <div class="link-viewer-fallback-actions">
+            <button type="button" id="linkViewerFallbackOpen" class="btn-ghost">Открыть в браузере</button>
+            <button type="button" id="linkViewerFallbackBack" class="btn-ghost">← Назад к документу</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="interfaceDialog" class="modal" hidden>
       <div class="modal-backdrop" data-interface-close tabindex="-1"></div>
       <div

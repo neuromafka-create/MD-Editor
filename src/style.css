@@ -2149,6 +2149,128 @@ textarea#markdownInput::-webkit-scrollbar-thumb:hover,
   background-clip: content-box;
 }
 
+/* ——— In-app link viewer (keeps editor under; Back returns to document) ——— */
+.link-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.link-viewer[hidden] {
+  display: none !important;
+}
+
+.link-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.link-viewer-back {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.link-viewer-back:hover {
+  color: var(--text);
+  background: var(--button-solid-hover);
+  border-color: var(--border-strong);
+}
+
+.link-viewer-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  user-select: all;
+}
+
+.link-viewer-external {
+  flex-shrink: 0;
+}
+
+.link-viewer-close {
+  flex-shrink: 0;
+  margin-left: 0;
+}
+
+.link-viewer-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.link-viewer-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.link-viewer-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 24px;
+  text-align: center;
+  background: var(--bg);
+  color: var(--text-secondary);
+}
+
+.link-viewer-fallback[hidden] {
+  display: none !important;
+}
+
+.link-viewer-fallback p {
+  margin: 0;
+  max-width: 36em;
+  line-height: 1.55;
+}
+
+.link-viewer-fallback-url {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.link-viewer-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+body.link-viewer-open {
+  overflow: hidden;
+}
+
 /* ——— Responsive ——— */
 @media (max-width: 1100px) {
   .editor-layout {
