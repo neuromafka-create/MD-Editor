@@ -167,6 +167,11 @@ body[data-theme='light'] .app-shell {
 
 .topbar-row-main {
   flex-wrap: nowrap;
+  gap: 8px 12px;
+}
+
+.topbar-row-main .menu-bar {
+  flex-shrink: 0;
 }
 
 .topbar-row-tools {
@@ -968,6 +973,7 @@ body[data-code-contrast='max'] .preview-output :not(pre) > code {
 }
 
 body.toolbar-customize-mode .menu-bar,
+body.toolbar-customize-mode .search-bar,
 body.toolbar-customize-mode .topbar-actions {
   opacity: 0.55;
   pointer-events: none;
@@ -1046,7 +1052,7 @@ body.toolbar-customize-mode {
 }
 
 .topbar-actions {
-  margin-left: auto;
+  margin-left: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1069,28 +1075,22 @@ body.toolbar-customize-mode {
   background: var(--button-solid-hover);
 }
 
-/* ——— Tabs + search row ——— */
-.tools-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  padding: 0 12px;
-  min-height: 40px;
+/* ——— Tabs panel (wrap, no horizontal scroll) ——— */
+.tabs-panel {
+  flex-shrink: 0;
+  padding: 0 8px;
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
 }
 
 .tab-list {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 0;
   align-items: stretch;
+  width: 100%;
   min-width: 0;
-  flex: 1;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: visible;
 }
 
 .tab {
@@ -1098,9 +1098,9 @@ body.toolbar-customize-mode {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  max-width: 200px;
-  min-height: 40px;
-  padding: 0 10px 0 12px;
+  max-width: min(220px, 100%);
+  min-height: 34px;
+  padding: 4px 10px 4px 12px;
   border-radius: 0;
   cursor: pointer;
   background: transparent;
@@ -1110,6 +1110,7 @@ body.toolbar-customize-mode {
   font-size: 12.5px;
   font-weight: 500;
   box-shadow: none;
+  flex: 0 1 auto;
 }
 
 .tab:hover {
@@ -1118,7 +1119,7 @@ body.toolbar-customize-mode {
 }
 
 .tab.active {
-  background: transparent;
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
   color: var(--text);
   border-color: var(--border);
 }
@@ -1138,7 +1139,7 @@ body.toolbar-customize-mode {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 140px;
+  max-width: 160px;
 }
 
 .tab-dirty-mark {
@@ -1186,23 +1187,31 @@ body.toolbar-customize-mode {
   color: var(--text);
 }
 
-/* ——— Search ——— */
+/* ——— Search (topbar, between menus and view actions) ——— */
 .search-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 5px;
   align-items: center;
-  padding: 6px 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 4px;
+  margin-right: 4px;
+  padding: 0 2px;
+  overflow: hidden;
 }
 
 .search-bar input {
-  padding: 6px 10px;
+  padding: 5px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--panel);
   color: var(--text);
-  min-width: 112px;
-  width: 132px;
+  min-width: 72px;
+  width: 120px;
+  flex: 1 1 100px;
+  max-width: 160px;
+  font-size: 12.5px;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
@@ -1223,10 +1232,11 @@ body.toolbar-customize-mode {
 .search-bar button {
   font-size: 12px;
   font-weight: 500;
-  padding: 6px 9px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .search-bar button:hover {
@@ -1239,9 +1249,10 @@ body.toolbar-customize-mode {
   color: var(--muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  min-width: 3.8em;
+  min-width: 2.8em;
   white-space: nowrap;
   padding: 0 2px;
+  flex-shrink: 0;
 }
 
 /* ——— Editor layout ——— */
@@ -2104,7 +2115,7 @@ body.is-fullscreen .topbar {
   display: none;
 }
 
-body.is-fullscreen .tools-row {
+body.is-fullscreen .tabs-panel {
   display: none;
 }
 
@@ -2123,8 +2134,7 @@ body.is-fullscreen .editor-layout.outline-collapsed {
 
 /* ——— Scrollbars ——— */
 textarea#markdownInput,
-.preview-output,
-.tab-list {
+.preview-output {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
 }
@@ -2353,8 +2363,23 @@ body.link-viewer-open {
     padding: 8px;
   }
 
-  .tools-row {
-    padding: 0 8px;
+  .tabs-panel {
+    padding: 0 4px;
+  }
+
+  .topbar-row-main {
+    flex-wrap: wrap;
+  }
+
+  .search-bar {
+    order: 3;
+    flex: 1 1 100%;
+    margin: 0;
+    padding: 2px 0 0;
+  }
+
+  .topbar-actions {
+    margin-left: auto;
   }
 
   .editor-layout {
@@ -2363,8 +2388,13 @@ body.link-viewer-open {
   }
 
   .search-bar input {
-    width: 110px;
-    min-width: 100px;
+    width: 100px;
+    min-width: 72px;
+    max-width: none;
+  }
+
+  .tab-title {
+    max-width: 120px;
   }
 }
 

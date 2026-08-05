@@ -253,6 +253,8 @@
           <li>Изменяемая граница между панелями (перетаскивание, клавиатура, двойной щелчок &mdash; 50/50)</li>
           <li>Живой рендер через <code>marked</code>, подсветка кода (highlight.js)</li>
           <li>Нумерация строк, статус-бар, копирование кода и таблиц в превью</li>
+          <li>Перенос длинных строк в блоках кода (кнопка <strong>Wrap</strong>)</li>
+          <li>Ссылки в превью: встроенный просмотр с <strong>&larr; Назад</strong> (редактор не теряется)</li>
           <li>Тёмная и светлая темы</li>
           <li><strong>Автосохранение</strong> каждые 3 секунды + восстановление сессии</li>
         </ul>
@@ -260,21 +262,23 @@
         <h3>Вкладки</h3>
         <ul>
           <li>Несколько документов, MRU-переключение <code>Ctrl+Tab</code></li>
+          <li><strong>Отдельная панель</strong> с переносом вкладок по строкам (без горизонтального скролла)</li>
           <li>Отдельный undo/redo, индикатор несохранённых правок</li>
           <li>Закрытие с подтверждением при несохранённых изменениях</li>
         </ul>
 
         <h3>Файлы и экспорт</h3>
         <ul>
-          <li>Меню <strong>Файл</strong>: создать, открыть, сохранить, сохранить как, экспорт HTML / DOCX / PDF</li>
+          <li>Меню <strong>Файл</strong>: создать, открыть (<code>Ctrl+O</code>), сохранить, сохранить как, экспорт HTML / DOCX / PDF</li>
           <li><strong>Tauri:</strong> нативные диалоги; <strong>браузер:</strong> File System Access API или download</li>
+          <li>Открытие из <strong>Проводника</strong> (CLI + single-instance) &mdash; файл во вкладке, одно окно</li>
           <li>Локальные картинки в десктопе: относительные пути к каталогу открытого <code>.md</code></li>
         </ul>
 
         <h3>Настройки</h3>
         <ul>
           <li><strong>Интерфейс</strong> &mdash; шрифты, размер, цвет и фон отдельно для редактора и предпросмотра</li>
-          <li>Контраст блоков кода (мягкий / обычный / высокий / максимальный)</li>
+          <li>Контраст блоков кода и перенос строк в коде</li>
           <li>Курсор редактора: цвет, форма/ширина, моргание</li>
           <li><strong>Панель инструментов</strong> &mdash; перетаскивание кнопок и разделителей, сброс раскладки</li>
           <li><strong>Проверить обновления</strong> &mdash; сравнение с GitHub Releases; в Windows можно скачать и запустить установщик</li>
@@ -287,7 +291,7 @@
         <h3>Оглавление и поиск</h3>
         <ul>
           <li>Боковая панель TOC (H1&ndash;H4), вставка/обновление блока в документе</li>
-          <li>Поиск и замена со счётчиком совпадений</li>
+          <li>Поиск и замена в <strong>верхней строке</strong> шапки, со счётчиком совпадений</li>
         </ul>
       </section>
 
@@ -302,6 +306,7 @@
             <tr><td><code>Alt+1</code>&hellip;<code>Alt+4</code></td><td>Заголовки H1&ndash;H4</td></tr>
             <tr><td><code>Ctrl+S</code> / <code>Ctrl+Shift+S</code></td><td>Сохранить / Сохранить как&hellip;</td></tr>
             <tr><td><code>Ctrl+N</code> / <code>Ctrl+T</code> / <code>Ctrl+W</code></td><td>Новая / закрыть вкладку</td></tr>
+            <tr><td><code>Ctrl+O</code></td><td>Открыть файл</td></tr>
             <tr><td><code>Ctrl+Tab</code> / <code>Ctrl+Shift+Tab</code></td><td>Вкладки (MRU)</td></tr>
             <tr><td><code>Ctrl+F</code> / <code>Ctrl+H</code></td><td>Поиск / замена</td></tr>
             <tr><td><code>F11</code></td><td>Полный экран</td></tr>
@@ -323,6 +328,7 @@
             <tr><td>Экспорт PDF</td><td>html2pdf.js</td></tr>
             <tr><td>Десктоп</td><td>Tauri 2 (Rust)</td></tr>
             <tr><td>Диалоги файлов (Tauri)</td><td>rfd</td></tr>
+            <tr><td>Одно окно / Проводник</td><td>tauri-plugin-single-instance</td></tr>
             <tr><td>Обновления</td><td>GitHub Releases API + NSIS (Windows)</td></tr>
           </tbody>
         </table>

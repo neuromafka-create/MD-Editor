@@ -76,6 +76,14 @@
             </div>
           </div>
         </div>
+        <div class="search-bar" role="search" aria-label="Поиск и замена">
+          <input id="searchInput" type="search" placeholder="Найти…" autocomplete="off" spellcheck="false" />
+          <input id="replaceInput" type="text" placeholder="Заменить на…" autocomplete="off" spellcheck="false" />
+          <button id="findNextButton" type="button" title="Найти далее (Enter)">Найти</button>
+          <button id="replaceOneButton" type="button" title="Заменить текущее">Заменить</button>
+          <button id="replaceAllButton" type="button" title="Заменить все">Все</button>
+          <span id="searchMatchInfo" class="search-match-info" aria-live="polite"></span>
+        </div>
         <div class="topbar-actions">
           <button id="viewModeToggle" type="button" class="btn-ghost" title="Режим вида: обе панели / только редактор / только превью">Вид</button>
           <button id="outlineToggle" type="button" class="btn-ghost" title="Показать/скрыть панель оглавления">Оглавление</button>
@@ -123,16 +131,8 @@
         </div>
       </header>
 
-      <div class="tools-row">
+      <div class="tabs-panel" aria-label="Вкладки документов">
         <div class="tab-list" id="tabList" role="tablist" aria-label="Открытые документы"></div>
-        <div class="search-bar">
-          <input id="searchInput" type="search" placeholder="Найти…" autocomplete="off" spellcheck="false" />
-          <input id="replaceInput" type="text" placeholder="Заменить на…" autocomplete="off" spellcheck="false" />
-          <button id="findNextButton" type="button" title="Найти далее (Enter)">Найти</button>
-          <button id="replaceOneButton" type="button" title="Заменить текущее">Заменить</button>
-          <button id="replaceAllButton" type="button" title="Заменить все">Все</button>
-          <span id="searchMatchInfo" class="search-match-info" aria-live="polite"></span>
-        </div>
       </div>
 
       <section class="editor-layout" id="editorLayout">

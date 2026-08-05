@@ -3100,6 +3100,13 @@ window.addEventListener('DOMContentLoaded', () => {
       openNewTab();
       return;
     }
+    /* ——— Ctrl+O: open file ——— */
+    if (code === 'KeyO' && !event.shiftKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void openFile();
+      return;
+    }
     /* ——— Ctrl+Shift+N / Ctrl+Shift+T: prevent browser behavior ——— */
     if (code === 'KeyN' && event.shiftKey) {
       event.preventDefault();
