@@ -12,6 +12,8 @@ import {
 import { initToolbarCustomization } from './toolbarLayout.js';
 import { initUpdateDialog } from './appUpdater.js';
 import { extractHeadings, insertOrUpdateToc, findTocRange } from './toc.js';
+import { isWrappedByMarker, toggleInlineMarker } from './inlineFormat.mjs';
+import { computeScrollToReveal, matchOrdinal, nthIndexOf } from './scrollReveal.mjs';
 
 marked.use({
   extensions: [{
@@ -1277,54 +1279,6 @@ function isInsideCodeFence(text, pos) {
   return false;
 }
 
-/**
- * True if [start, end) is enclosed by a pair of `marker` delimiters
- * that do not themselves cross a blank line for multi-line safety.
- */
-function isWrappedByMarker(text, start, end, marker) {
-  if (!marker) return false;
-
-  const immediateBefore = text.slice(Math.max(0, start - marker.length), start);
-  const immediateAfter = text.slice(end, end + marker.length);
-  if (immediateBefore === marker && immediateAfter === marker) {
-    return true;
-  }
-
-  let from = 0;
-  while (from < start) {
-    const openIdx = text.indexOf(marker, from);
-    if (openIdx === -1 || openIdx >= start) break;
-
-    // Skip if this is part of a longer run of the same character (e.g. *** for **)
-    const nextChar = text[openIdx + marker.length];
-    if (marker.length === 1 && nextChar === marker) {
-      from = openIdx + 1;
-      continue;
-    }
-
-    const closeIdx = text.indexOf(marker, openIdx + marker.length);
-    if (closeIdx === -1) break;
-
-    const closeNext = text[closeIdx + marker.length];
-    if (marker.length === 1 && closeNext === marker) {
-      from = openIdx + 1;
-      continue;
-    }
-
-    if (openIdx < start && closeIdx >= end) {
-      const between = text.slice(openIdx + marker.length, closeIdx);
-      // Inline markers should not span multiple paragraphs
-      if (!between.includes('\n\n')) {
-        return true;
-      }
-    }
-
-    from = openIdx + 1;
-  }
-
-  return false;
-}
-
 function isWrappedByBold(text, start, end) {
   return isWrappedByMarker(text, start, end, '**') || isWrappedByMarker(text, start, end, '__');
 }
@@ -1339,36 +1293,8 @@ function isWrappedByItalic(text, start, end) {
 }
 
 function isInsideInlineCode(text, start, end) {
-  // Triple backticks are code fences — handled separately
   if (isInsideCodeFence(text, start)) return false;
-
-  let from = 0;
-  while (from < start) {
-    const openIdx = text.indexOf('`', from);
-    if (openIdx === -1 || openIdx >= start) break;
-
-    // Skip fence-like runs
-    if (text.startsWith('```', openIdx)) {
-      from = openIdx + 3;
-      continue;
-    }
-
-    const closeIdx = text.indexOf('`', openIdx + 1);
-    if (closeIdx === -1) break;
-    if (text.startsWith('```', closeIdx)) {
-      from = openIdx + 1;
-      continue;
-    }
-
-    if (openIdx < start && closeIdx >= end) {
-      const between = text.slice(openIdx + 1, closeIdx);
-      if (!between.includes('\n')) {
-        return true;
-      }
-    }
-    from = openIdx + 1;
-  }
-  return false;
+  return isWrappedByMarker(text, start, end, '`', { singleLine: true });
 }
 
 function isInsideLinkOrImage(text, start, end) {
@@ -1541,100 +1467,22 @@ function replaceSelection(markdownInput, previewOutput, beforeText, afterText, p
   markdownInput.focus();
 }
 
-function applyInlineFormat(markdownInput, previewOutput, marker, placeholder = 'текст') {
+function applyMarkerToggle(markdownInput, previewOutput, marker, placeholder, options) {
   recordHistory(markdownInput);
-  const { start, end, before, selected, after } = getSelectionData(markdownInput);
-  const value = markdownInput.value;
-  const m = marker.length;
-  const selStart = Math.min(start, end);
-  const selEnd = Math.max(start, end);
-  const ch = marker[0]; // '*' or '`' or '~' or '='
-
-  // Search backwards from selStart: find opening marker
-  let openIdx = -1;
-  for (let i = selStart - 1; i >= m - 1; i--) {
-    if (value.slice(i - m + 1, i + 1) === marker) {
-      // Not part of a longer run of the same char
-      if (value[i - m] !== ch && value[i + 1] !== ch) {
-        openIdx = i - m + 1;
-        break;
-      }
-    }
-  }
-
-  // Search forwards from selEnd: find closing marker
-  let closeIdx = -1;
-  if (openIdx !== -1) {
-    for (let i = selEnd; i <= value.length - m; i++) {
-      if (value.slice(i, i + m) === marker) {
-        if (value[i - 1] !== ch && value[i + m] !== ch) {
-          closeIdx = i;
-          break;
-        }
-      }
-    }
-  }
-
-  if (openIdx !== -1 && closeIdx !== -1) {
-    // Toggle OFF: remove markers
-    const inner = value.slice(openIdx + m, closeIdx);
-    markdownInput.value = value.slice(0, openIdx) + inner + value.slice(closeIdx + m);
-    markdownInput.setSelectionRange(selStart, selEnd);
-  } else {
-    // Toggle ON: wrap with marker
-    const text = selected || placeholder;
-    markdownInput.value = `${before}${marker}${text}${marker}${after}`;
-    const selectionStart = selStart + m;
-    const selectionEnd = selectionStart + text.length;
-    markdownInput.setSelectionRange(selectionStart, selectionEnd);
-  }
+  const { start, end } = getSelectionData(markdownInput);
+  const result = toggleInlineMarker(markdownInput.value, start, end, marker, placeholder, options);
+  markdownInput.value = result.value;
+  markdownInput.setSelectionRange(result.selectionStart, result.selectionEnd);
   afterEdit(markdownInput, previewOutput);
   markdownInput.focus();
 }
 
+function applyInlineFormat(markdownInput, previewOutput, marker, placeholder = 'текст') {
+  applyMarkerToggle(markdownInput, previewOutput, marker, placeholder);
+}
+
 function applyInlineCode(markdownInput, previewOutput) {
-  recordHistory(markdownInput);
-  const { start, end, before, selected, after } = getSelectionData(markdownInput);
-  const marker = '`';
-  const value = markdownInput.value;
-  const m = marker.length;
-  const ch = marker[0];
-  const selStart = Math.min(start, end);
-  const selEnd = Math.max(start, end);
-
-  let openIdx = -1;
-  for (let i = selStart - 1; i >= m - 1; i--) {
-    if (value.slice(i - m + 1, i + 1) === marker) {
-      if (value[i - m] !== ch && value[i + 1] !== ch) {
-        openIdx = i - m + 1;
-        break;
-      }
-    }
-  }
-
-  let closeIdx = -1;
-  if (openIdx !== -1) {
-    for (let i = selEnd; i <= value.length - m; i++) {
-      if (value.slice(i, i + m) === marker) {
-        if (value[i - 1] !== ch && value[i + m] !== ch) {
-          closeIdx = i;
-          break;
-        }
-      }
-    }
-  }
-
-  if (openIdx !== -1 && closeIdx !== -1) {
-    const inner = value.slice(openIdx + m, closeIdx);
-    markdownInput.value = value.slice(0, openIdx) + inner + value.slice(closeIdx + m);
-    markdownInput.setSelectionRange(selStart, selEnd);
-  } else {
-    const text = selected || 'код';
-    markdownInput.value = `${before}${marker}${text}${marker}${after}`;
-    markdownInput.setSelectionRange(selStart + m, selStart + m + text.length);
-  }
-  afterEdit(markdownInput, previewOutput);
-  markdownInput.focus();
+  applyMarkerToggle(markdownInput, previewOutput, '`', 'код', { singleLine: true });
 }
 
 function applySuperscript(markdownInput, previewOutput) {
@@ -1646,93 +1494,11 @@ function applySubscript(markdownInput, previewOutput) {
 }
 
 function applyStrikethrough(markdownInput, previewOutput) {
-  recordHistory(markdownInput);
-  const { start, end, before, selected, after } = getSelectionData(markdownInput);
-  const marker = '~~';
-  const value = markdownInput.value;
-  const m = marker.length;
-  const ch = marker[0];
-  const selStart = Math.min(start, end);
-  const selEnd = Math.max(start, end);
-
-  let openIdx = -1;
-  for (let i = selStart - 1; i >= m - 1; i--) {
-    if (value.slice(i - m + 1, i + 1) === marker) {
-      if (value[i - m] !== ch && value[i + 1] !== ch) {
-        openIdx = i - m + 1;
-        break;
-      }
-    }
-  }
-
-  let closeIdx = -1;
-  if (openIdx !== -1) {
-    for (let i = selEnd; i <= value.length - m; i++) {
-      if (value.slice(i, i + m) === marker) {
-        if (value[i - 1] !== ch && value[i + m] !== ch) {
-          closeIdx = i;
-          break;
-        }
-      }
-    }
-  }
-
-  if (openIdx !== -1 && closeIdx !== -1) {
-    const inner = value.slice(openIdx + m, closeIdx);
-    markdownInput.value = value.slice(0, openIdx) + inner + value.slice(closeIdx + m);
-    markdownInput.setSelectionRange(selStart, selEnd);
-  } else {
-    const text = selected || 'текст';
-    markdownInput.value = `${before}${marker}${text}${marker}${after}`;
-    markdownInput.setSelectionRange(selStart + m, selStart + m + text.length);
-  }
-  afterEdit(markdownInput, previewOutput);
-  markdownInput.focus();
+  applyMarkerToggle(markdownInput, previewOutput, '~~', 'текст');
 }
 
 function applyHighlight(markdownInput, previewOutput) {
-  recordHistory(markdownInput);
-  const { start, end, before, selected, after } = getSelectionData(markdownInput);
-  const marker = '==';
-  const value = markdownInput.value;
-  const m = marker.length;
-  const ch = marker[0];
-  const selStart = Math.min(start, end);
-  const selEnd = Math.max(start, end);
-
-  let openIdx = -1;
-  for (let i = selStart - 1; i >= m - 1; i--) {
-    if (value.slice(i - m + 1, i + 1) === marker) {
-      if (value[i - m] !== ch && value[i + 1] !== ch) {
-        openIdx = i - m + 1;
-        break;
-      }
-    }
-  }
-
-  let closeIdx = -1;
-  if (openIdx !== -1) {
-    for (let i = selEnd; i <= value.length - m; i++) {
-      if (value.slice(i, i + m) === marker) {
-        if (value[i - 1] !== ch && value[i + m] !== ch) {
-          closeIdx = i;
-          break;
-        }
-      }
-    }
-  }
-
-  if (openIdx !== -1 && closeIdx !== -1) {
-    const inner = value.slice(openIdx + m, closeIdx);
-    markdownInput.value = value.slice(0, openIdx) + inner + value.slice(closeIdx + m);
-    markdownInput.setSelectionRange(selStart, selEnd);
-  } else {
-    const text = selected || 'текст';
-    markdownInput.value = `${before}${marker}${text}${marker}${after}`;
-    markdownInput.setSelectionRange(selStart + m, selStart + m + text.length);
-  }
-  afterEdit(markdownInput, previewOutput);
-  markdownInput.focus();
+  applyMarkerToggle(markdownInput, previewOutput, '==', 'текст');
 }
 
 function applyTaskList(markdownInput, previewOutput) {
@@ -1806,9 +1572,12 @@ function updateLineNumbers(markdownInput) {
   if (!lineNumbers) return;
   const lines = markdownInput.value.split('\n');
   const currentLine = getCurrentLineIndex(markdownInput);
+  // Replacing the gutter contents resets its scroll position.
+  const keepScroll = lineNumbers.scrollTop;
   lineNumbers.innerHTML = lines
     .map((_, index) => `<span class="line-number${index === currentLine ? ' active' : ''}">${index + 1}</span>`)
     .join('');
+  lineNumbers.scrollTop = keepScroll;
 }
 
 async function copySelection(markdownInput) {
@@ -2046,11 +1815,13 @@ function renderTabs() {
     element.className = `tab${tab.id === activeTabId ? ' active' : ''}${tab.dirty ? ' dirty' : ''}`;
     element.setAttribute('role', 'tab');
     element.setAttribute('aria-selected', tab.id === activeTabId ? 'true' : 'false');
-    element.title = tab.title;
+    const tabTooltip = tab.filePath || tab.title;
+    element.title = tabTooltip;
 
     const title = document.createElement('span');
     title.className = 'tab-title';
     title.textContent = tab.title;
+    title.title = tabTooltip;
 
     const dirtyMark = document.createElement('span');
     dirtyMark.className = 'tab-dirty-mark';
@@ -2527,6 +2298,233 @@ function updateSearchMatchInfo(markdownInput) {
   info.textContent = `${current} / ${total}`;
 }
 
+const CARET_MIRROR_PROPS = [
+  'direction', 'boxSizing', 'width', 'height', 'overflowX', 'overflowY',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+  'fontStyle', 'fontVariant', 'fontWeight', 'fontStretch', 'fontSize',
+  'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'textTransform',
+  'textIndent', 'wordSpacing', 'tabSize', 'whiteSpace'
+];
+
+function measureCaret(textarea, position) {
+  const computed = getComputedStyle(textarea);
+  const lineHeight = parseFloat(computed.lineHeight) || 22;
+  const paddingTop = parseFloat(computed.paddingTop) || 0;
+  const fallbackLine = textarea.value.slice(0, position).split('\n').length - 1;
+  const fallback = {
+    top: paddingTop + fallbackLine * lineHeight,
+    left: parseFloat(computed.paddingLeft) || 0,
+    height: lineHeight
+  };
+  const mirror = document.createElement('div');
+  mirror.setAttribute('aria-hidden', 'true');
+  const style = mirror.style;
+  style.position = 'absolute';
+  style.visibility = 'hidden';
+  style.overflow = 'hidden';
+  style.top = '0';
+  style.left = '0';
+  style.whiteSpace = 'pre-wrap';
+  style.wordWrap = 'break-word';
+  document.body.appendChild(mirror);
+  try {
+    for (const prop of CARET_MIRROR_PROPS) {
+      style[prop] = computed[prop];
+    }
+    style.whiteSpace = 'pre-wrap';
+    style.wordWrap = 'break-word';
+    mirror.textContent = textarea.value.slice(0, position);
+    const span = document.createElement('span');
+    span.textContent = textarea.value.slice(position) || '.';
+    mirror.appendChild(span);
+    const top = span.offsetTop + (parseFloat(computed.borderTopWidth) || 0);
+    const left = span.offsetLeft + (parseFloat(computed.borderLeftWidth) || 0);
+    if (!Number.isFinite(top) || !Number.isFinite(left)) return fallback;
+    return { top, left, height: lineHeight };
+  } catch {
+    return fallback;
+  } finally {
+    mirror.remove();
+  }
+}
+
+function contentOffset(scroller, element) {
+  const host = scroller.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  return {
+    top: scroller.scrollTop + (box.top - host.top),
+    bottom: scroller.scrollTop + (box.bottom - host.top),
+    left: scroller.scrollLeft + (box.left - host.left),
+    right: scroller.scrollLeft + (box.right - host.left)
+  };
+}
+
+function revealScrollerRange(scroller, focusTop, focusBottom, anchorTop, margin) {
+  if (!scroller || scroller.clientHeight <= 0) return;
+  const pad = margin ?? Math.min(40, scroller.clientHeight * 0.12);
+  scroller.scrollTop = computeScrollToReveal({
+    scrollTop: scroller.scrollTop,
+    viewSize: scroller.clientHeight,
+    focusTop,
+    focusBottom,
+    margin: pad,
+    anchorTop
+  });
+}
+
+function revealEditorSelection(markdownInput) {
+  if (!markdownInput || markdownInput.clientHeight <= 0) return;
+  const start = markdownInput.selectionStart ?? 0;
+  const end = markdownInput.selectionEnd ?? start;
+  const startCaret = measureCaret(markdownInput, start);
+  const endCaret = start === end ? startCaret : measureCaret(markdownInput, end);
+  const caretTop = Math.min(startCaret.top, endCaret.top);
+  const caretBottom = Math.max(startCaret.top + startCaret.height, endCaret.top + endCaret.height);
+  const caretLeft = Math.min(startCaret.left, endCaret.left);
+  const caretRight = Math.max(startCaret.left, endCaret.left) + 8;
+
+  const gutter = document.getElementById('lineNumbers');
+  const lineIndex = markdownInput.value.slice(0, start).split('\n').length - 1;
+  const lineEl = gutter?.children[lineIndex];
+  let focusTop = caretTop;
+  let focusBottom = caretBottom;
+  if (lineEl && gutter && gutter.clientHeight > 0) {
+    const lineBox = contentOffset(gutter, lineEl);
+    focusTop = Math.min(focusTop, lineBox.top);
+    focusBottom = Math.max(focusBottom, lineBox.bottom);
+  }
+
+  const pad = Math.min(40, markdownInput.clientHeight * 0.12);
+  revealScrollerRange(markdownInput, focusTop, focusBottom, caretTop, pad);
+  if (gutter) gutter.scrollTop = markdownInput.scrollTop;
+
+  if (markdownInput.clientWidth > 0) {
+    markdownInput.scrollLeft = computeScrollToReveal({
+      scrollTop: markdownInput.scrollLeft,
+      viewSize: markdownInput.clientWidth,
+      focusTop: caretLeft,
+      focusBottom: caretRight,
+      margin: Math.min(24, markdownInput.clientWidth * 0.08)
+    });
+  }
+
+  if (lineEl && gutter && gutter.clientHeight > 0) {
+    const host = gutter.getBoundingClientRect();
+    const box = lineEl.getBoundingClientRect();
+    if (box.top < host.top || box.bottom > host.bottom) {
+      const lineBox = contentOffset(gutter, lineEl);
+      revealScrollerRange(gutter, lineBox.top, lineBox.bottom, lineBox.top, pad);
+    }
+  }
+
+  const tab = getActiveTab();
+  if (tab) tab.scrollTop = markdownInput.scrollTop;
+}
+
+function previewTextParts(root) {
+  const parts = [];
+  if (!root) return { full: '', parts };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (node.parentElement?.closest('button')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  let full = '';
+  let node = walker.nextNode();
+  while (node) {
+    parts.push({ node, start: full.length });
+    full += node.nodeValue || '';
+    node = walker.nextNode();
+  }
+  return { full, parts };
+}
+
+function rangeForPreviewOffsets(parts, start, end) {
+  let startNode = null;
+  let startOffset = 0;
+  let endNode = null;
+  let endOffset = 0;
+  for (const part of parts) {
+    const value = part.node.nodeValue || '';
+    const partEnd = part.start + value.length;
+    if (!startNode && start >= part.start && start <= partEnd) {
+      startNode = part.node;
+      startOffset = start - part.start;
+    }
+    if (end >= part.start && end <= partEnd) {
+      endNode = part.node;
+      endOffset = end - part.start;
+    }
+  }
+  if (!startNode || !endNode) return null;
+  const range = document.createRange();
+  try {
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
+  } catch {
+    return null;
+  }
+  return range;
+}
+
+function revealPreviewSelection(previewOutput, markdownInput) {
+  if (!previewOutput || !markdownInput || previewOutput.clientHeight <= 0) return;
+  const source = markdownInput.value || '';
+  const start = markdownInput.selectionStart ?? 0;
+  const end = markdownInput.selectionEnd ?? start;
+  const query = source.slice(Math.min(start, end), Math.max(start, end));
+  const ordinal = matchOrdinal(source, query, Math.min(start, end));
+  const indexed = previewTextParts(previewOutput);
+  const matchAt = ordinal ? nthIndexOf(indexed.full, query, ordinal) : -1;
+  if (matchAt !== -1) {
+    const range = rangeForPreviewOffsets(indexed.parts, matchAt, matchAt + query.length);
+    const rect = range?.getClientRects()[0];
+    if (rect) {
+      const host = previewOutput.getBoundingClientRect();
+      const focusTop = previewOutput.scrollTop + (rect.top - host.top);
+      const focusBottom = previewOutput.scrollTop + (rect.bottom - host.top);
+      const focusLeft = previewOutput.scrollLeft + (rect.left - host.left);
+      const focusRight = previewOutput.scrollLeft + (rect.right - host.left);
+      revealScrollerRange(previewOutput, focusTop, focusBottom, focusTop);
+      if (previewOutput.clientWidth > 0) {
+        previewOutput.scrollLeft = computeScrollToReveal({
+          scrollTop: previewOutput.scrollLeft,
+          viewSize: previewOutput.clientWidth,
+          focusTop: focusLeft,
+          focusBottom: focusRight,
+          margin: Math.min(24, previewOutput.clientWidth * 0.08)
+        });
+      }
+      return;
+    }
+  }
+
+  const maxScroll = Math.max(0, previewOutput.scrollHeight - previewOutput.clientHeight);
+  const ratio = source.length ? Math.min(start, end) / source.length : 0;
+  previewOutput.scrollTop = ratio * maxScroll;
+}
+
+function revealSearchLocation(markdownInput, previewOutput) {
+  if (!markdownInput) return;
+  updateLineNumbers(markdownInput);
+  revealEditorSelection(markdownInput);
+  revealPreviewSelection(previewOutput, markdownInput);
+}
+
+function scheduleRevealSearchLocation(markdownInput, previewOutput) {
+  if (!markdownInput) return;
+  const start = markdownInput.selectionStart;
+  const end = markdownInput.selectionEnd;
+  const run = () => {
+    if (markdownInput.selectionStart !== start || markdownInput.selectionEnd !== end) return;
+    revealSearchLocation(markdownInput, previewOutput);
+  };
+  run();
+  requestAnimationFrame(run);
+}
+
 function findNext(markdownInput, { wrap = true } = {}) {
   const searchInput = document.getElementById('searchInput');
   if (!searchInput) return false;
@@ -2546,10 +2544,7 @@ function findNext(markdownInput, { wrap = true } = {}) {
 
   markdownInput.focus();
   markdownInput.setSelectionRange(index, index + query.length);
-  const lineHeight = 22;
-  const line = text.slice(0, index).split('\n').length - 1;
-  markdownInput.scrollTop = Math.max(0, line * lineHeight - markdownInput.clientHeight / 2);
-  updateLineNumbers(markdownInput);
+  scheduleRevealSearchLocation(markdownInput, document.getElementById('previewOutput'));
   updateCursorPosition(markdownInput);
   updateFormatToolbar(markdownInput);
   updateSearchMatchInfo(markdownInput);
@@ -2571,7 +2566,9 @@ function replaceOne(markdownInput, previewOutput) {
     const pos = start + replaceInput.value.length;
     markdownInput.setSelectionRange(pos, pos);
     afterEdit(markdownInput, previewOutput);
-    findNext(markdownInput);
+    if (!findNext(markdownInput)) {
+      scheduleRevealSearchLocation(markdownInput, previewOutput);
+    }
     return;
   }
 
@@ -2600,6 +2597,7 @@ function replaceAll(markdownInput, previewOutput) {
   const pos = Math.min(markdownInput.selectionStart, markdownInput.value.length);
   markdownInput.setSelectionRange(pos, pos);
   afterEdit(markdownInput, previewOutput);
+  scheduleRevealSearchLocation(markdownInput, previewOutput);
   updateSearchMatchInfo(markdownInput);
   markdownInput.focus();
 }
