@@ -14,6 +14,7 @@ import { initUpdateDialog } from './appUpdater.js';
 import { extractHeadings, insertOrUpdateToc, findTocRange } from './toc.js';
 import { isWrappedByMarker, toggleInlineMarker } from './inlineFormat.mjs';
 import { computeScrollToReveal, matchOrdinal, nthIndexOf } from './scrollReveal.mjs';
+import { wrapCodeBlock } from './codeFence.mjs';
 
 marked.use({
   extensions: [{
@@ -1668,9 +1669,9 @@ function applyCodeBlock(markdownInput, previewOutput) {
   recordHistory(markdownInput);
   const { start, before, selected, after } = getSelectionData(markdownInput);
   const content = selected || 'код';
-  const formatted = `\`\`\`\n${content}\n\`\`\``;
-  markdownInput.value = `${before}${formatted}${after}`;
-  markdownInput.setSelectionRange(start + 4, start + 4 + content.length);
+  const block = wrapCodeBlock(content);
+  markdownInput.value = `${before}${block.formatted}${after}`;
+  markdownInput.setSelectionRange(start + block.contentStart, start + block.contentEnd);
   afterEdit(markdownInput, previewOutput);
   markdownInput.focus();
 }

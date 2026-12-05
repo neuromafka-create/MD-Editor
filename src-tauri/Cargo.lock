@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "md-editor"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
