@@ -448,6 +448,68 @@ body[data-theme='light'] .app-shell {
   padding: 8px 16px 14px;
 }
 
+.table-dialog {
+  width: min(460px, 100%);
+  max-height: min(92vh, 760px);
+}
+
+.table-size-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.table-delim {
+  margin: 0 0 10px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.table-delim legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.table-delim-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.table-extra-field {
+  margin-top: 8px;
+}
+
+.table-extra-field input[type='text'] {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-family: var(--font-mono);
+}
+
+.table-dialog-error {
+  margin: 8px 0 0;
+  color: #f87171;
+  font-size: 12.5px;
+}
+
+.table-dialog-error[hidden] {
+  display: none !important;
+}
+
+.table-dialog button[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .about-modal-brand {
   display: flex;
   align-items: center;

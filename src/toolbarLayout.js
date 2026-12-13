@@ -41,7 +41,10 @@ export const DEFAULT_TOOLBAR_LAYOUT = [
   'codeButton',
   'hrButton',
   'imageButton',
-  'linkButton'
+  'linkButton',
+  DIVIDER_TOKEN,
+  'tableBlankButton',
+  'tableFromTextButton'
 ];
 
 const DRAG_THRESHOLD_PX = 4;

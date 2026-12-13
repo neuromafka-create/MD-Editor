@@ -15,6 +15,12 @@ import { extractHeadings, insertOrUpdateToc, findTocRange } from './toc.js';
 import { isWrappedByMarker, toggleInlineMarker } from './inlineFormat.mjs';
 import { computeScrollToReveal, matchOrdinal, nthIndexOf } from './scrollReveal.mjs';
 import { wrapCodeBlock } from './codeFence.mjs';
+import {
+  blankMarkdownTable,
+  delimitersFromChoice,
+  placeMarkdownBlock,
+  textToMarkdownTable
+} from './markdownTable.mjs';
 
 marked.use({
   extensions: [{
@@ -2697,6 +2703,7 @@ window.addEventListener('DOMContentLoaded', () => {
       closeAboutDialog();
       updateDialogApi.close();
       toolbarCustomizeApi.exit();
+      closeTableDialogs();
     }
   });
 
@@ -2710,6 +2717,7 @@ window.addEventListener('DOMContentLoaded', () => {
         closeAboutDialog();
         updateDialogApi.close();
         interfaceDialogApi.close();
+        closeTableDialogs();
       }
     }
   });
@@ -2725,6 +2733,7 @@ window.addEventListener('DOMContentLoaded', () => {
       closeAboutDialog();
       interfaceDialogApi.close();
       toolbarCustomizeApi.exit();
+      closeTableDialogs();
     }
   });
 
@@ -2738,6 +2747,7 @@ window.addEventListener('DOMContentLoaded', () => {
     interfaceDialogApi.close();
     updateDialogApi.close();
     toolbarCustomizeApi.exit();
+    closeTableDialogs();
     if (aboutVersionEl) aboutVersionEl.textContent = `v${appVersion}`;
     aboutDialog.hidden = false;
     document.body.classList.add('modal-open');
@@ -2759,6 +2769,7 @@ window.addEventListener('DOMContentLoaded', () => {
       closeAboutDialog();
       interfaceDialogApi.close();
       updateDialogApi.close();
+      closeTableDialogs(true);
       if (toolbarCustomizeApi.isActive()) {
         toolbarCustomizeApi.exit();
         e.preventDefault();
@@ -2781,6 +2792,142 @@ window.addEventListener('DOMContentLoaded', () => {
       if (e.target === aboutDialog) closeAboutDialog();
     });
   }
+
+  /* ——— Table dialogs ——— */
+  const tableBlankDialog = document.getElementById('tableBlankDialog');
+  const tableFromTextDialog = document.getElementById('tableFromTextDialog');
+  const tableBlankError = tableBlankDialog?.querySelector('[data-table-blank-error]');
+  const tableTextError = tableFromTextDialog?.querySelector('[data-table-text-error]');
+  const tableTextSubmit = tableFromTextDialog?.querySelector('[data-table-text-submit]');
+  let tableBlankRange = { start: 0, end: 0 };
+  let tableTextRange = { start: 0, end: 0 };
+
+  function selectionRange() {
+    return {
+      start: markdownInput.selectionStart,
+      end: markdownInput.selectionEnd
+    };
+  }
+
+  function setDialogError(el, message) {
+    if (!el) return;
+    el.textContent = message || '';
+    el.hidden = !message;
+  }
+
+  function hideModal(dialog) {
+    if (!dialog || dialog.hidden) return;
+    dialog.hidden = true;
+    if (!document.querySelector('.modal:not([hidden])')) {
+      document.body.classList.remove('modal-open');
+    }
+  }
+
+  function closeTableDialogs(restore = false) {
+    const textOpen = Boolean(tableFromTextDialog && !tableFromTextDialog.hidden);
+    const blankOpen = Boolean(tableBlankDialog && !tableBlankDialog.hidden);
+    hideModal(tableBlankDialog);
+    hideModal(tableFromTextDialog);
+    if (!restore || (!textOpen && !blankOpen)) return;
+    const range = textOpen ? tableTextRange : tableBlankRange;
+    markdownInput.focus();
+    markdownInput.setSelectionRange(range.start, range.end);
+  }
+
+  function showTableDialog(dialog) {
+    closeAllMenus();
+    closeAboutDialog();
+    interfaceDialogApi.close();
+    updateDialogApi.close();
+    toolbarCustomizeApi.exit();
+    closeTableDialogs();
+    if (!dialog) return;
+    dialog.hidden = false;
+    document.body.classList.add('modal-open');
+  }
+
+  function readDelimiterGroup(dialog, group) {
+    const tokens = [...dialog.querySelectorAll(`input[data-delim-group="${group}"]:checked`)].map((el) => el.value);
+    const extra = dialog.querySelector(`[data-delim-extra="${group}"]`)?.value ?? '';
+    return delimitersFromChoice(tokens, extra);
+  }
+
+  function commitMarkdownBlock(block, range) {
+    recordHistory(markdownInput);
+    const placed = placeMarkdownBlock(markdownInput.value, range.start, range.end, block);
+    markdownInput.value = placed.value;
+    markdownInput.setSelectionRange(placed.caret, placed.caret);
+    afterEdit(markdownInput, previewOutput);
+    markdownInput.focus();
+  }
+
+  function openTableBlankDialog() {
+    tableBlankRange = selectionRange();
+    setDialogError(tableBlankError, '');
+    showTableDialog(tableBlankDialog);
+    const columns = document.getElementById('tableBlankColumns');
+    columns?.focus();
+    columns?.select?.();
+  }
+
+  function openTableFromTextDialog() {
+    tableTextRange = selectionRange();
+    const empty = tableTextRange.start === tableTextRange.end;
+    setDialogError(tableTextError, empty ? 'Сначала выделите фрагмент в редакторе.' : '');
+    if (tableTextSubmit) tableTextSubmit.disabled = empty;
+    showTableDialog(tableFromTextDialog);
+    if (empty) tableFromTextDialog?.querySelector('.modal-close')?.focus();
+    else tableTextSubmit?.focus();
+  }
+
+  tableBlankDialog?.querySelector('[data-table-blank-form]')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const rows = document.getElementById('tableBlankRows')?.value;
+    const columns = document.getElementById('tableBlankColumns')?.value;
+    const result = blankMarkdownTable(rows, columns);
+    if (!result.ok) {
+      setDialogError(tableBlankError, result.error);
+      return;
+    }
+    const range = tableBlankRange;
+    closeTableDialogs();
+    commitMarkdownBlock(result.markdown, range);
+  });
+
+  tableFromTextDialog?.querySelector('[data-table-text-form]')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const from = Math.min(tableTextRange.start, tableTextRange.end);
+    const to = Math.max(tableTextRange.start, tableTextRange.end);
+    if (from === to) {
+      setDialogError(tableTextError, 'Сначала выделите фрагмент в редакторе.');
+      return;
+    }
+    const result = textToMarkdownTable(
+      markdownInput.value.slice(from, to),
+      readDelimiterGroup(tableFromTextDialog, 'row'),
+      readDelimiterGroup(tableFromTextDialog, 'cell'),
+      { firstRowIsHeader: tableFromTextDialog.querySelector('[data-table-header]')?.checked !== false }
+    );
+    if (!result.ok) {
+      setDialogError(tableTextError, result.error);
+      return;
+    }
+    const range = tableTextRange;
+    closeTableDialogs();
+    commitMarkdownBlock(result.markdown, range);
+  });
+
+  tableBlankDialog?.addEventListener('click', (event) => {
+    if (event.target === tableBlankDialog || event.target.closest('[data-table-blank-close]')) {
+      closeTableDialogs(true);
+    }
+  });
+
+  tableFromTextDialog?.addEventListener('click', (event) => {
+    if (event.target === tableFromTextDialog || event.target.closest('[data-table-text-close]')) {
+      closeTableDialogs(true);
+    }
+  });
 
   // Silent update check (desktop, once per day)
   if (isTauriRuntime()) {
@@ -2855,6 +3002,10 @@ window.addEventListener('DOMContentLoaded', () => {
   if (hrButton) hrButton.addEventListener('click', () => insertHorizontalRule(markdownInput, previewOutput));
   if (imageButton) imageButton.addEventListener('click', () => insertImage(markdownInput, previewOutput));
   if (linkButton) linkButton.addEventListener('click', () => insertLink(markdownInput, previewOutput));
+  const tableBlankButton = document.getElementById('tableBlankButton');
+  const tableFromTextButton = document.getElementById('tableFromTextButton');
+  if (tableBlankButton) tableBlankButton.addEventListener('click', () => openTableBlankDialog());
+  if (tableFromTextButton) tableFromTextButton.addEventListener('click', () => openTableFromTextDialog());
   if (document.getElementById('strikethroughButton')) {
     document.getElementById('strikethroughButton').addEventListener('click', () => applyStrikethrough(markdownInput, previewOutput));
   }
@@ -3234,6 +3385,9 @@ window.addEventListener('DOMContentLoaded', () => {
     { divider: true },
     { icon: '🔗', label: 'Ссылка', action: () => applyLink(markdownInput, previewOutput) },
     { icon: '▣', label: 'Изображение', action: () => applyImage(markdownInput, previewOutput) },
+    { divider: true },
+    { icon: '▦', label: 'В таблицу', action: () => openTableFromTextDialog() },
+    { icon: '⊞', label: 'Пустая таблица', action: () => openTableBlankDialog() },
   ];
 
   ctxItems.forEach((item) => {
